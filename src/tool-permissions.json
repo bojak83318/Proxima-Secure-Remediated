@@ -1,0 +1,24 @@
+{
+  "tiers": {
+    "tier1": [
+      "verify_code", "explain_code", "generate_code", "debug_code", "optimize_code", 
+      "review_code", "research_fix", "generate_article", "brainstorm", "writing_help", 
+      "generate_image_prompt", "translate", "fact_check", "find_stats", "compare", 
+      "how_to", "router_stats", "clear_cache", "show_window", "hide_window", 
+      "toggle_window", "set_headless_mode", "get_typing_status"
+    ],
+    "tier2": [
+      "deep_search", "pro_search", "youtube_search", "reddit_search", "news_search", 
+      "image_search", "math_search", "academic_search", "summarize_url", 
+      "analyze_document", "analyze_image_url", "extract_data", "ask_chatgpt", 
+      "ask_claude", "ask_gemini", "ask_all_ais", "compare_ais", "smart_query", 
+      "new_conversation"
+    ],
+    "tier3": [
+      "analyze_file", "review_code_file"
+    ]
+  },
+  "blocked_patterns": [
+    "^\\.ssh/", "^\\.gnupg/", "/\\.env$", "/\\.env\\.\\w+$", "/id_rsa$", "/id_ed25519$", "/credentials$"
+  ]
+}
