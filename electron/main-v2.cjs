@@ -86,7 +86,8 @@ const defaultSettings = {
         perplexity: { enabled: true, loggedIn: false },
         chatgpt: { enabled: true, loggedIn: false },
         claude: { enabled: false, loggedIn: false },
-        gemini: { enabled: true, loggedIn: false }
+        gemini: { enabled: true, loggedIn: false },
+        lmarena: { enabled: false, loggedIn: false }
     },
     ipcSocketPath: process.platform === 'win32' ? '\\\\.\\pipe\\proxima-' + process.pid : '/tmp/proxima.sock', // Port for MCP server IPC communication
     theme: 'dark',
@@ -98,7 +99,14 @@ function loadSettings() {
     try {
         if (fs.existsSync(settingsPath)) {
             const saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-            return { ...defaultSettings, ...saved };
+            return {
+                ...defaultSettings,
+                ...saved,
+                providers: {
+                    ...defaultSettings.providers,
+                    ...(saved.providers || {})
+                }
+            };
         }
     } catch (e) {
         console.error('Error loading settings:', e);
@@ -769,6 +777,8 @@ async function sendMessageToProvider(provider, message) {
             return await sendToClaude(webContents, message);
         case 'gemini':
             return await sendToGemini(webContents, message);
+        case 'lmarena':
+            return await sendToLMArena(webContents, message);
         default:
             throw new Error(`Unknown provider: ${provider}`);
     }
@@ -1145,6 +1155,97 @@ async function sendToGemini(webContents, message) {
     return { sent: true };
 }
 
+async function sendToLMArena(webContents, message) {
+    console.log('[LM Arena] Sending message...');
+
+    const currentUrl = await webContents.executeJavaScript('window.location.href').catch(() => '');
+    if (!currentUrl.includes('lmarena.ai')) {
+        await webContents.loadURL('https://lmarena.ai/');
+        await sleep(2000);
+    }
+
+    const oldResponseFingerprint = await webContents.executeJavaScript(`
+        (function() {
+            const selectors = [
+                '[data-testid*="assistant"]',
+                '[data-testid*="message"]',
+                '[class*="assistant"]',
+                '[class*="response"]',
+                'article',
+                '.prose'
+            ];
+            for (const selector of selectors) {
+                const elements = document.querySelectorAll(selector);
+                if (elements.length > 0) {
+                    const lastEl = elements[elements.length - 1];
+                    const text = (lastEl.innerText || lastEl.textContent || '').trim();
+                    if (text.length > 10) {
+                        return text.substring(0, 200);
+                    }
+                }
+            }
+            return '';
+        })()
+    `).catch(() => '');
+
+    global.lmarenaOldFingerprint = oldResponseFingerprint;
+    console.log('[LM Arena] Captured old response fingerprint:', oldResponseFingerprint.substring(0, 50) + '...');
+
+    const inputFound = await webContents.executeJavaScript(`
+        (function() {
+            const selectors = [
+                'textarea',
+                'textarea[placeholder*="message"]',
+                'textarea[placeholder*="Ask"]',
+                '[contenteditable="true"]',
+                '[role="textbox"]'
+            ];
+            for (const selector of selectors) {
+                const input = document.querySelector(selector);
+                if (input) {
+                    input.focus();
+                    input.click();
+                    return { found: true, selector };
+                }
+            }
+            return { found: false };
+        })()
+    `);
+
+    if (!inputFound.found) {
+        throw new Error('LM Arena composer not found');
+    }
+
+    await typeIntoPage(webContents, message);
+    await sleep(200);
+
+    const sentViaButton = await webContents.executeJavaScript(`
+        (function() {
+            const selectors = [
+                'button[data-testid*="send"]',
+                'button[aria-label*="Send"]',
+                'button[aria-label*="Submit"]',
+                'button[type="submit"]'
+            ];
+            for (const selector of selectors) {
+                const btn = document.querySelector(selector);
+                if (btn && !btn.disabled && btn.offsetParent !== null) {
+                    btn.click();
+                    return true;
+                }
+            }
+            return false;
+        })()
+    `).catch(() => false);
+
+    if (!sentViaButton) {
+        await webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
+        await webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+    }
+
+    return { sent: true };
+}
+
 // Wait for send button to be visible and enabled (after file upload)
 async function waitForSendButtonReady(provider) {
     const webContents = browserManager.getWebContents(provider);
@@ -1180,6 +1281,11 @@ async function waitForSendButtonReady(provider) {
                 } else if (host.includes('perplexity')) {
                     sendBtn = document.querySelector('button[aria-label*="Submit"]') ||
                               document.querySelector('button[type="submit"]');
+                } else if (host.includes('lmarena')) {
+                    sendBtn = document.querySelector('button[data-testid*="send"]') ||
+                              document.querySelector('button[aria-label*="Send"]') ||
+                              document.querySelector('button[aria-label*="Submit"]') ||
+                              document.querySelector('button[type="submit"]');
                 }
                 
                 if (sendBtn) {
@@ -1187,11 +1293,15 @@ async function waitForSendButtonReady(provider) {
                     const isVisible = sendBtn.offsetParent !== null || sendBtn.offsetWidth > 0;
                     return !isDisabled && isVisible;
                 }
+
+                if (host.includes('lmarena')) {
+                    return !!document.querySelector('textarea, [contenteditable="true"], [role="textbox"]');
+                }
                 
-                // No button found - might be ready for Enter key
-                return true;
+                // No button found - LM Arena must stay fail-closed if selectors are missing
+                return host.includes('lmarena') ? false : true;
             })()
-        `).catch(() => true);
+        `).catch(() => provider === 'lmarena' ? false : true);
 
         if (isReady) {
             console.log(`[waitForSendButton] ${provider}: Send button ready!`);
@@ -1329,6 +1439,32 @@ async function getResponseWithTypingStatus(provider) {
                 })()
             `).catch(() => '');
             console.log(`[Gemini] Captured old response fingerprint: ${oldFp.substring(0, 50)}...`);
+        } else if (provider === 'lmarena') {
+            const oldFp = await webContents.executeJavaScript(`
+                (function() {
+                    const selectors = [
+                        '[data-testid*="assistant"]',
+                        '[data-testid*="message"]',
+                        '[class*="assistant"]',
+                        '[class*="response"]',
+                        'article',
+                        '.prose'
+                    ];
+                    for (const selector of selectors) {
+                        const elements = document.querySelectorAll(selector);
+                        if (elements.length > 0) {
+                            const lastEl = elements[elements.length - 1];
+                            const text = (lastEl.innerText || lastEl.textContent || '').trim();
+                            if (text.length > 10) {
+                                return text.substring(0, 200).trim();
+                            }
+                        }
+                    }
+                    return '';
+                })()
+            `).catch(() => '');
+            global.lmarenaOldFingerprint = oldFp;
+            console.log(`[LM Arena] Captured old response fingerprint: ${oldFp.substring(0, 50)}...`);
         }
     } catch (e) {
         console.error(`[getResponseWithTyping] Error capturing old fingerprint for ${provider}:`, e.message);
@@ -1427,6 +1563,8 @@ async function getProviderResponse(provider, customSelector = null) {
             oldBlockCount = global.perplexityOldBlockCount || 0;
         } else if (provider === 'claude') {
             oldFingerprint = global.claudeOldFingerprint || '';
+        } else if (provider === 'lmarena') {
+            oldFingerprint = global.lmarenaOldFingerprint || '';
         }
 
         // Smart typing wait — check if AI is currently typing, wait only if needed
@@ -1983,6 +2121,29 @@ async function getProviderResponse(provider, customSelector = null) {
                     
                     if (fullResponse && fullResponse.length > 0) return cleanMarkdown(fullResponse);
                 }
+
+                // LM Arena specific - fail closed if the expected selectors are unavailable
+                if (host.includes('lmarena')) {
+                    const selectors = [
+                        '[data-testid*="assistant"]',
+                        '[data-testid*="message"]',
+                        '[class*="assistant"]',
+                        '[class*="response"]',
+                        'article',
+                        '.prose'
+                    ];
+
+                    for (const selector of selectors) {
+                        const elements = document.querySelectorAll(selector);
+                        if (elements.length > 0) {
+                            const lastEl = elements[elements.length - 1];
+                            const markdown = cleanMarkdown(domToMarkdown(lastEl));
+                            if (markdown && markdown.length > 0) return markdown;
+                        }
+                    }
+
+                    return '';
+                }
                 
                 // Gemini specific - updated selectors
                 if (host.includes('gemini') || host.includes('google')) {
@@ -2099,6 +2260,9 @@ async function getProviderResponse(provider, customSelector = null) {
                         }
                         if (provider === 'claude') {
                             global.claudeOldFingerprint = '';
+                        }
+                        if (provider === 'lmarena') {
+                            global.lmarenaOldFingerprint = '';
                         }
                         return sanitizeOutput(text);
                     }
@@ -2244,6 +2408,19 @@ async function isAITyping(provider) {
                         return { isTyping: true, provider: 'gemini' };
                     }
                 }
+
+                // LM Arena typing detection
+                if (host.includes('lmarena')) {
+                    const stopButton = document.querySelector('button[aria-label*="Stop"], button[aria-label*="Cancel"]');
+                    const streamingIndicator = document.querySelector('[data-is-streaming="true"], [class*="streaming"], [class*="typing"], [class*="thinking"]');
+
+                    if (stopButton && stopButton.offsetParent !== null) {
+                        return { isTyping: true, provider: 'lmarena' };
+                    }
+                    if (streamingIndicator && streamingIndicator.offsetParent !== null) {
+                        return { isTyping: true, provider: 'lmarena' };
+                    }
+                }
                 
                 return { isTyping: false };
             })()
@@ -2387,7 +2564,8 @@ ipcMain.handle('open-in-system-browser', (event, provider) => {
         perplexity: 'https://www.perplexity.ai/',
         chatgpt: 'https://chat.openai.com/',
         claude: 'https://claude.ai/',
-        gemini: 'https://gemini.google.com/'
+        gemini: 'https://gemini.google.com/',
+        lmarena: 'https://lmarena.ai/'
     };
     if (urls[provider]) {
         shell.openExternal(urls[provider]);
@@ -2513,7 +2691,8 @@ ipcMain.handle('get-cookies', async (event, provider) => {
             perplexity: 'perplexity.ai',
             chatgpt: 'openai.com',
             claude: 'claude.ai',
-            gemini: 'google.com'
+            gemini: 'google.com',
+            lmarena: 'lmarena.ai'
         };
 
         const domain = providerDomains[provider];
@@ -2601,6 +2780,8 @@ async function waitForSendButton(provider) {
                     sendBtn = document.querySelector('button[aria-label*="Send"], button.send-button');
                 } else if (host.includes('perplexity')) {
                     sendBtn = document.querySelector('button[aria-label*="Submit"], button[type="submit"]');
+                } else if (host.includes('lmarena')) {
+                    sendBtn = document.querySelector('button[data-testid*="send"], button[aria-label*="Send"], button[aria-label*="Submit"], button[type="submit"]');
                 }
                 
                 if (sendBtn) {
@@ -2608,6 +2789,10 @@ async function waitForSendButton(provider) {
                     const isVisible = sendBtn.offsetParent !== null;
                     console.log('[SendButton] Found:', !isDisabled && isVisible ? 'READY' : 'NOT READY');
                     return !isDisabled && isVisible;
+                }
+
+                if (host.includes('lmarena')) {
+                    return !!document.querySelector('textarea, [contenteditable="true"], [role="textbox"]');
                 }
                 return false;
             })()
@@ -2896,7 +3081,7 @@ app.on('activate', () => {
 // Handle certificate errors for some AI sites
 app.on('certificate-error', (event, webContents, url, error, certificate, callback) => {
     // Only bypass for known AI provider domains
-    const trustedDomains = ['perplexity.ai', 'openai.com', 'claude.ai', 'gemini.google.com', 'google.com'];
+    const trustedDomains = ['perplexity.ai', 'openai.com', 'claude.ai', 'gemini.google.com', 'google.com', 'lmarena.ai'];
     const urlObj = new URL(url);
     if (trustedDomains.some(domain => urlObj.hostname.includes(domain))) {
         event.preventDefault();

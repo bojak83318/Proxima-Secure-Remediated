@@ -1,3 +1,9 @@
 {
-    "enabled": []
+    "enabled": [
+        "perplexity",
+        "chatgpt",
+        "claude",
+        "gemini",
+        "lmarena"
+    ]
 }

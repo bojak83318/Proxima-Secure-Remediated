@@ -171,6 +171,39 @@ function getProviderInterceptorScript(provider) {
                     } catch(e3) {}
                 }
             `
+        },
+        lmarena: {
+            name: 'LM Arena',
+            urlPatterns: `url.includes('lmarena.ai') || url.includes('/api/') || url.includes('/chat') || (url.includes('arena') && method === 'POST')`,
+            streamTypes: `contentType.includes('text/event-stream') || contentType.includes('stream') || contentType.includes('application/json') || contentType.includes('text/plain')`,
+            parser: `
+                // LM Arena may return SSE, JSON chunks, or plain text chunks.
+                if (line.startsWith('data: ') && line.slice(6).trim() !== '[DONE]') {
+                    try {
+                        var data = JSON.parse(line.slice(6));
+                        if (data.text) fullText += data.text;
+                        if (data.delta && data.delta.text) fullText += data.delta.text;
+                        if (data.output) fullText = data.output;
+                        if (data.answer) fullText = data.answer;
+                        if (data.message && data.message.content) {
+                            if (typeof data.message.content === 'string') {
+                                fullText = data.message.content;
+                            } else if (Array.isArray(data.message.content)) {
+                                var messageText = '';
+                                for (var mi = 0; mi < data.message.content.length; mi++) {
+                                    var part = data.message.content[mi];
+                                    if (typeof part === 'string') messageText += part;
+                                    if (part && part.text) messageText += part.text;
+                                }
+                                if (messageText.length > fullText.length) fullText = messageText;
+                            }
+                        }
+                    } catch(e) {
+                        var rawChunk = line.slice(6).trim();
+                        if (rawChunk && rawChunk !== '[DONE]') fullText += rawChunk;
+                    }
+                }
+            `
         }
     };
 
@@ -290,6 +323,11 @@ class BrowserManager {
                 url: 'https://gemini.google.com/app',
                 partition: 'persist:gemini',
                 color: '#4285f4'
+            },
+            lmarena: {
+                url: 'https://lmarena.ai/',
+                partition: 'persist:lmarena',
+                color: '#9f7aea'
             }
         };
 
@@ -671,7 +709,8 @@ class BrowserManager {
                 perplexity: 'perplexity.ai',
                 chatgpt: 'chatgpt.com',
                 claude: 'claude.ai',
-                gemini: 'gemini.google.com'
+                gemini: 'gemini.google.com',
+                lmarena: 'lmarena.ai'
             };
 
             const domain = providerDomains[provider];
@@ -826,6 +865,15 @@ class BrowserManager {
                                            !!document.querySelector('rich-textarea');
                             const hasSignIn = !!document.querySelector('a[href*="ServiceLogin"]') ||
                                             !!document.querySelector('a[data-action-id="sign-in"]');
+                            return hasInput && !hasSignIn;
+                        })()
+                    `);
+                case 'lmarena':
+                    return await webContents.executeJavaScript(`
+                        (function() {
+                            const hasInput = !!document.querySelector('textarea') ||
+                                           !!document.querySelector('[contenteditable="true"]');
+                            const hasSignIn = !!document.querySelector('a[href*="login"], a[href*="signin"], button[data-testid*="login"]');
                             return hasInput && !hasSignIn;
                         })()
                     `);

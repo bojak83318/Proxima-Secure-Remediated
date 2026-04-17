@@ -8,9 +8,9 @@
 [![License](https://img.shields.io/badge/license-Personal%20Use-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-lightgrey.svg)]()
 [![MCP Tools](https://img.shields.io/badge/MCP%20Tools-45%2B-orange.svg)]()
-[![Providers](https://img.shields.io/badge/AI%20Providers-4-purple.svg)]()
+[![Providers](https://img.shields.io/badge/AI%20Providers-5-purple.svg)]()
 
-Use ChatGPT, Claude, Gemini & Perplexity through **ONE single endpoint**.
+Use ChatGPT, Claude, Gemini, LM Arena & Perplexity through **ONE single endpoint**.
 No API keys needed — use your existing accounts.
 
 [Getting Started](#getting-started) · [API Usage](#api-usage) · [SDKs](#sdks) · [MCP Tools](#mcp-tools) · [Configuration](#configuration)
@@ -50,7 +50,7 @@ POST /v1/chat/completions
 | Feature | Description |
 |---------|-------------|
 | **One Endpoint** | Everything through `/v1/chat/completions` — no separate URLs |
-| **4 AI Providers** | ChatGPT, Claude, Gemini, Perplexity — any model, any task |
+| **5 AI Providers** | ChatGPT, Claude, Gemini, LM Arena, Perplexity — any model, any task |
 | **45+ MCP Tools** | Search, code, translate, analyze, brainstorm — all via MCP |
 | **REST API** | OpenAI-compatible API on `localhost:3210` |
 | **SDKs** | Python & JavaScript — one function each |
@@ -122,28 +122,35 @@ npm start
 
 <table>
 <tr>
-<td align="center" width="25%">
+<td align="center" width="20%">
 <br>
 <strong>ChatGPT</strong>
 <br>
 OpenAI's GPT-4
 <br><br>
 </td>
-<td align="center" width="25%">
+<td align="center" width="20%">
 <br>
 <strong>Claude</strong>
 <br>
 Anthropic's Claude
 <br><br>
 </td>
-<td align="center" width="25%">
+<td align="center" width="20%">
 <br>
 <strong>Gemini</strong>
 <br>
 Google's Gemini
 <br><br>
 </td>
-<td align="center" width="25%">
+<td align="center" width="20%">
+<br>
+<strong>LM Arena</strong>
+<br>
+`lmarena` provider
+<br><br>
+</td>
+<td align="center" width="20%">
 <br>
 <strong>Perplexity</strong>
 <br>
@@ -162,6 +169,7 @@ You can use familiar names — they all resolve to the right provider:
 | ChatGPT | `chatgpt`, `gpt`, `gpt-4`, `gpt-4o`, `openai` |
 | Claude | `claude`, `anthropic`, `sonnet`, `opus`, `haiku` |
 | Gemini | `gemini`, `google`, `bard`, `gemini-pro` |
+| LM Arena | `lmarena`, `arena` |
 | Perplexity | `perplexity`, `pplx`, `sonar` |
 | Auto | `auto` — picks the best available |
 

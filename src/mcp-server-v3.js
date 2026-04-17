@@ -1,5 +1,5 @@
-import ToolPermissionBroker from './security-broker.js';
 #!/usr/bin/env node
+import ToolPermissionBroker from './security-broker.js';
 // Proxima MCP Server v3 — talks to the Electron app over TCP IPC
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -143,7 +143,7 @@ function getEnabledProviders() {
     } catch (e) {
         console.error('[MCP] Error reading enabled providers:', e);
     }
-    return new Set(['perplexity', 'chatgpt', 'gemini']);
+    return new Set(['perplexity', 'chatgpt', 'gemini', 'lmarena']);
 }
 
 function isProviderEnabled(provider) {
@@ -406,7 +406,7 @@ class SmartRouter {
 
     async smartQuery(message, preferredProvider = null) {
         const enabled = getEnabledProviders();
-        const order = ['chatgpt', 'claude', 'perplexity', 'gemini'];
+        const order = ['chatgpt', 'claude', 'perplexity', 'gemini', 'lmarena'];
 
         // Start with preferred if enabled
         if (preferredProvider && enabled.has(preferredProvider)) {
@@ -457,8 +457,9 @@ const perplexity = new AIProvider('perplexity', ipcClient);
 const chatgpt = new AIProvider('chatgpt', ipcClient);
 const claude = new AIProvider('claude', ipcClient);
 const gemini = new AIProvider('gemini', ipcClient);
+const lmarena = new AIProvider('lmarena', ipcClient);
 
-const router = new SmartRouter({ perplexity, chatgpt, claude, gemini });
+const router = new SmartRouter({ perplexity, chatgpt, claude, gemini, lmarena });
 
 // Create MCP Server
 const server = new McpServer({
@@ -842,7 +843,7 @@ server.tool(
     {
         imageUrl: z.string().describe('URL of the image to analyze'),
         focus: z.string().optional().describe('What to focus on in the analysis'),
-        provider: z.string().optional().describe('Which AI to use (chatgpt, claude, gemini). Default: chatgpt')
+        provider: z.string().optional().describe('Which AI to use (chatgpt, claude, gemini, perplexity, lmarena). Default: chatgpt')
     },
     async ({ imageUrl, focus, provider }) => {
         try {
@@ -880,7 +881,7 @@ server.tool(
             const focusText = focus ? ` Focus on: ${focus}.` : '';
             const message = `Please analyze this image in detail.${focusText}`;
 
-            const providers = { perplexity, chatgpt, claude, gemini };
+            const providers = { perplexity, chatgpt, claude, gemini, lmarena };
             const result = await providers[useProvider].chatWithFile(message, tmpFile);
 
             try { fs.unlinkSync(tmpFile); } catch (e) { }
@@ -1129,6 +1130,32 @@ server.tool(
 );
 
 server.tool(
+    'ask_lmarena',
+    {
+        message: z.string().describe('Message to send to LM Arena'),
+        files: z.array(z.string()).optional().describe('Optional: Array of file paths to upload as attachments')
+    },
+    async ({ message, files }) => {
+        const disabled = checkDisabled('lmarena');
+        if (disabled) return disabled;
+        try {
+            if (files && files.length > 0) {
+                for (let i = 0; i < files.length; i++) {
+                    if (i === files.length - 1) {
+                        const result = await lmarena.chatWithFile(message, files[i]);
+                        return toolResponse(result.response);
+                    }
+                    await lmarena.uploadFile(files[i]);
+                }
+            }
+            return toolResponse(await lmarena.chat(message));
+        } catch (err) {
+            return toolError(err);
+        }
+    }
+);
+
+server.tool(
     'ask_all_ais',
     {
         message: z.string().describe('Message to send to all enabled AI providers'),
@@ -1192,6 +1219,18 @@ server.tool(
                     })()
                 );
             }
+            if (enabled.has('lmarena')) {
+                names.push('lmarena');
+                tasks.push(
+                    (async () => {
+                        try {
+                            return await lmarena.chat(fullMessage);
+                        } catch (e) {
+                            return { error: e.message };
+                        }
+                    })()
+                );
+            }
 
             // Wait for ALL to complete - typing detection is handled inside chat()
             console.error('[ask_all_ais] Waiting for all providers to complete typing...');
@@ -1231,7 +1270,7 @@ server.tool(
     async ({ question, providers, files }) => {
         try {
             const enabled = getEnabledProviders();
-            const requested = providers || ['perplexity', 'chatgpt', 'claude', 'gemini'];
+            const requested = providers || ['perplexity', 'chatgpt', 'claude', 'gemini', 'lmarena'];
             const useProviders = requested.filter(p => enabled.has(p));
             const fullQuestion = buildMessageWithFiles(question, files);
 
@@ -1242,6 +1281,7 @@ server.tool(
             if (useProviders.includes('chatgpt')) tasks.push(chatgpt.chat(fullQuestion).then(r => results.chatgpt = r).catch(e => results.chatgpt = { error: e.message }));
             if (useProviders.includes('claude')) tasks.push(claude.chat(fullQuestion).then(r => results.claude = r).catch(e => results.claude = { error: e.message }));
             if (useProviders.includes('gemini')) tasks.push(gemini.chat(fullQuestion).then(r => results.gemini = r).catch(e => results.gemini = { error: e.message }));
+            if (useProviders.includes('lmarena')) tasks.push(lmarena.chat(fullQuestion).then(r => results.lmarena = r).catch(e => results.lmarena = { error: e.message }));
 
             await Promise.all(tasks);
 
@@ -1312,9 +1352,9 @@ server.tool(
     async () => {
         try {
             const enabled = getEnabledProviders();
-            for (const provider of ['perplexity', 'chatgpt', 'claude', 'gemini']) {
+            for (const provider of ['perplexity', 'chatgpt', 'claude', 'gemini', 'lmarena']) {
                 if (enabled.has(provider)) {
-                    await { perplexity, chatgpt, claude, gemini }[provider].newConversation();
+                    await { perplexity, chatgpt, claude, gemini, lmarena }[provider].newConversation();
                 }
             }
             return toolResponse({ success: true, message: 'Started new conversations' });
@@ -1333,6 +1373,7 @@ server.tool(
             chatgpt.cache.clear();
             claude.cache.clear();
             gemini.cache.clear();
+            lmarena.cache.clear();
             return toolResponse({ success: true, message: 'Cache cleared' });
         } catch (err) {
             return toolError(err);
@@ -1347,7 +1388,7 @@ server.tool(
     {
         filePath: z.string().describe('Absolute path to the file to analyze'),
         question: z.string().optional().describe('Specific question about the file'),
-        provider: z.string().optional().describe('Which AI to use (chatgpt, claude, gemini, perplexity). Default: claude')
+        provider: z.string().optional().describe('Which AI to use (chatgpt, claude, gemini, perplexity, lmarena). Default: claude')
     },
     async ({ filePath, question, provider }) => {
         try {
@@ -1358,7 +1399,7 @@ server.tool(
             // Check if file is an image (binary) - use upload method instead of text read
             const ext = path.extname(filePath).toLowerCase();
             const imageExtensions = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico'];
-            const providers = { perplexity, chatgpt, claude, gemini };
+            const providers = { perplexity, chatgpt, claude, gemini, lmarena };
 
             if (imageExtensions.includes(ext)) {
                 // Image file: upload to provider and ask about it
@@ -1405,7 +1446,7 @@ server.tool(
     {
         filePath: z.string().describe('Absolute path to the code file to review'),
         focus: z.string().optional().describe('What to focus on (bugs, performance, security, style)'),
-        provider: z.string().optional().describe('Which AI to use. Default: claude')
+        provider: z.string().optional().describe('Which AI to use (chatgpt, claude, gemini, perplexity, lmarena). Default: claude')
     },
     async ({ filePath, focus, provider }) => {
         try {
@@ -1421,7 +1462,7 @@ server.tool(
             const focusText = focus ? ` Focus on: ${focus}.` : '';
             const message = `${fileContent}\n\nPlease review this code file.${focusText} Identify issues, suggest improvements, and follow best practices.`;
 
-            const providers = { perplexity, chatgpt, claude, gemini };
+            const providers = { perplexity, chatgpt, claude, gemini, lmarena };
             const response = await providers[useProvider].chat(message);
 
             return toolResponse({
@@ -1499,7 +1540,7 @@ server.tool(
 server.tool(
     'get_typing_status',
     {
-        provider: z.string().optional().describe('Provider to check (chatgpt, claude, perplexity, gemini). If not specified, checks all.')
+        provider: z.string().optional().describe('Provider to check (chatgpt, claude, perplexity, gemini, lmarena). If not specified, checks all.')
     },
     async ({ provider }) => {
         try {
@@ -1511,7 +1552,7 @@ server.tool(
                 if (!enabled.has(provider)) {
                     return toolResponse({ error: `${provider} is not enabled` });
                 }
-                const providers = { perplexity, chatgpt, claude, gemini };
+                const providers = { perplexity, chatgpt, claude, gemini, lmarena };
                 const p = providers[provider];
                 if (p) {
                     const status = await p.getTypingStatus();
@@ -1530,6 +1571,9 @@ server.tool(
                 }
                 if (enabled.has('gemini')) {
                     results.gemini = await gemini.getTypingStatus();
+                }
+                if (enabled.has('lmarena')) {
+                    results.lmarena = await lmarena.getTypingStatus();
                 }
             }
 

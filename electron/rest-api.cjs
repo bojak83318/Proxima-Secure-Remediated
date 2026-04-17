@@ -28,6 +28,10 @@ const MODEL_ALIASES = {
     // Perplexity
     'perplexity': 'perplexity', 'pplx': 'perplexity', 'sonar': 'perplexity',
 
+    // LM Arena
+    'lmarena': 'lmarena', 'lm-arena': 'lmarena', 'lm arena': 'lmarena',
+    'lmarena.ai': 'lmarena', 'arena': 'lmarena',
+
     // Special
     'auto': 'auto',   // Auto-pick best available
     'all': 'all'       // Query all providers
@@ -247,7 +251,7 @@ function pickBestProvider(preferred) {
         if (enabled.includes(preferred)) return preferred;
         return null;
     }
-    return ['claude', 'chatgpt', 'gemini', 'perplexity'].find(p => enabled.includes(p)) || null;
+    return ['claude', 'chatgpt', 'gemini', 'perplexity', 'lmarena'].find(p => enabled.includes(p)) || null;
 }
 
 function extractMessage(body) {
@@ -439,7 +443,7 @@ function getDocsPage() {
             <div class="logo">⚡ Proxima API</div>
             <p class="sub">Unified AI Gateway · Port ${REST_PORT} · v${VERSION}</p>
             <div class="chips">
-                ${['perplexity', 'chatgpt', 'claude', 'gemini'].map(p =>
+                ${['perplexity', 'chatgpt', 'claude', 'gemini', 'lmarena'].map(p =>
         `<div class="chip ${enabled.includes(p) ? 'on' : 'off'}"><div class="d"></div>${p[0].toUpperCase() + p.slice(1)}</div>`
     ).join('')}
             </div>
@@ -485,6 +489,7 @@ POST /v1/chat/completions
                 <div class="model-item" style="border:1px solid rgba(249,115,22,.15)">claude · sonnet · anthropic</div>
                 <div class="model-item" style="border:1px solid rgba(59,130,246,.15)">gemini · google · bard</div>
                 <div class="model-item" style="border:1px solid rgba(168,85,247,.15)">perplexity · pplx · sonar</div>
+                <div class="model-item" style="border:1px solid rgba(159,122,234,.15)">lmarena · lm arena · arena</div>
                 <div class="model-item">auto → best available</div>
             </div>
         </div>
@@ -681,7 +686,7 @@ async function handleRoute(method, pathname, body, res) {
             aliases: Object.entries(MODEL_ALIASES).filter(([_, v]) => v === p).map(([k]) => k).filter(k => k !== p)
         }));
         // Also show disabled ones
-        const allProviders = ['chatgpt', 'claude', 'gemini', 'perplexity'];
+        const allProviders = ['chatgpt', 'claude', 'gemini', 'perplexity', 'lmarena'];
         allProviders.filter(p => !enabled.includes(p)).forEach(p => {
             models.push({
                 id: p, object: 'model', owned_by: 'proxima', status: 'disabled',

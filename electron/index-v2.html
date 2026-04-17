@@ -153,6 +153,15 @@
             background: linear-gradient(135deg, #4285f4, #8ab4f8);
         }
 
+        .tab-icon.lmarena {
+            background: linear-gradient(135deg, #7c3aed, #06b6d4);
+            color: #fff;
+            font-weight: 800;
+            font-size: 0.72rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
         .tab-icon.settings {
             background: transparent;
             border: none;
@@ -330,6 +339,15 @@
             justify-content: center;
             font-size: 1.6rem;
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+        }
+
+        .provider-card-icon.lmarena {
+            background: linear-gradient(135deg, #7c3aed, #06b6d4);
+            color: #fff;
+            font-weight: 800;
+            font-size: 1rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
         }
 
         .provider-card-info {
@@ -1010,6 +1028,11 @@
             <span class="tab-name">Gemini</span>
             <div class="tab-status offline" id="status-dot-gemini"></div>
         </div>
+        <div class="tab" data-provider="lmarena" onclick="switchTab('lmarena')">
+            <div class="tab-icon lmarena">LM</div>
+            <span class="tab-name">LM Arena</span>
+            <div class="tab-status offline" id="status-dot-lmarena"></div>
+        </div>
         <div class="tab-spacer"></div>
         <div class="tab" data-tab="settings" onclick="switchTab('settings')">
             <div class="tab-icon settings">⚙️</div>
@@ -1042,7 +1065,7 @@
                 <h1 class="welcome-title">Proxima</h1>
                 <p class="welcome-subtitle">
                     Free Multi-AI MCP Server<br>
-                    <span class="welcome-sub-light">No API keys required. Connect ChatGPT, Claude, Gemini & Perplexity
+                    <span class="welcome-sub-light">No API keys required. Connect ChatGPT, Claude, Gemini, LM Arena & Perplexity
                         locally.</span>
                 </p>
                 <div class="welcome-divider"></div>
@@ -1126,6 +1149,14 @@
                             <div class="provider-card-status not-ready" id="card-status-gemini">Not logged in</div>
                         </div>
                         <div class="toggle-switch active" data-provider="gemini" onclick="toggleProvider(this)"></div>
+                    </div>
+                    <div class="provider-card enabled" data-provider="lmarena">
+                        <div class="provider-card-icon lmarena">LM</div>
+                        <div class="provider-card-info">
+                            <div class="provider-card-name">LM Arena</div>
+                            <div class="provider-card-status not-ready" id="card-status-lmarena">Not logged in</div>
+                        </div>
+                        <div class="toggle-switch active" data-provider="lmarena" onclick="toggleProvider(this)"></div>
                     </div>
                 </div>
             </div>
